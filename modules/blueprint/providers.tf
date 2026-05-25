@@ -20,3 +20,7 @@ provider "kubernetes" {
 provider "vault" {
 
 }
+
+provider "kubectl" {
+}
+

@@ -14,7 +14,7 @@ resource "helm_release" "external_secrets" {
 
   values = [
     templatefile("${path.module}/templates/eso-values.yaml", {
-      sa-name = "eso-sa"
+      sa-name = kubernetes_namespace_v1.eso.metadata[0].name
     })
   ]
 

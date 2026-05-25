@@ -1,6 +1,6 @@
 resource "helm_release" "platform_operator" {
   name             = "platform-operator"
-  repository       = "oci://registry-1.docker.io/opedroramos"
+  repository       = "oci://registry-1.docker.io/phroliveira"
   chart            = "platform-operator"
   version          = "2.0.2"
   namespace        = "platform-system"
@@ -12,8 +12,8 @@ resource "helm_release" "platform_operator" {
   values = [
     templatefile("${path.module}/templates/operator-values.yaml", {
       replicas   = var.operator_replicas
-      repository = "opedroramos/platform-operator"
-      tag        = "2.0"
+      repository = "phroliveira/platform-operator"
+      tag        = "v2.0.0"
     })
   ]
 }
