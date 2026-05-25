@@ -33,6 +33,13 @@ module "vaultreaver" {
 
 }
 
+module "platform_operator" {
+  source = "../platform-operator"
+
+  depends_on = [module.open_ebs_storage]
+}
+
+
 module "cert-manager" {
   source = "../cert-manager"
 
@@ -55,8 +62,8 @@ module "external_secrets_operator" {
   depends_on = [module.cloudnative_pg]
 }
 
-module "platform_operator" {
-  source = "../platform-operator"
-
-  depends_on = [module.open_ebs_storage]
+module "ingress_nginx" {
+  source     = "../ingress-nginx"
+  depends_on = [module.external_secrets_operator]
 }
+

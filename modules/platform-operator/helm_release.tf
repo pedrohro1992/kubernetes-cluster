@@ -2,7 +2,7 @@ resource "helm_release" "platform_operator" {
   name             = "platform-operator"
   repository       = "oci://registry-1.docker.io/phroliveira"
   chart            = "platform-operator"
-  version          = "2.0.2"
+  version          = "2.0.3"
   namespace        = "platform-system"
   create_namespace = true
 
