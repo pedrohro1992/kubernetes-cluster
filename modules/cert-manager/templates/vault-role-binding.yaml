@@ -1,0 +1,19 @@
+apiVersion: security.platform.io/v1alpha1
+kind: VaultKubernetesRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: vaultweaver
+    app.kubernetes.io/managed-by: terraform
+  name: cert-manager
+  namespace: ${namespace}
+spec:
+  authMount: kubernetes
+  roleName: cert-manager
+  boundServiceAccounts:
+    - ${service_account}
+  boundNamespaces:
+    - ${namespace}
+  tokenPolicies:
+    - pki-cert-manager
+  tokenTTL: 1h
+  audience: vault://cert-manager/vault-issuer

@@ -5,5 +5,9 @@ terraform {
       source  = "tehcyx/kind"
       version = "0.10.0" # Verifique a versão mais atual disponível
     }
+    kubectl = {
+      source  = "gavinbunney/kubectl"
+      version = ">= 1.7.0"
+    }
   }
 }

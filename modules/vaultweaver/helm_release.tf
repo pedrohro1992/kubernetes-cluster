@@ -17,5 +17,4 @@ resource "helm_release" "vaultweaver" {
     })
   ]
 
-  depends_on = [vault_kubernetes_auth_backend_role.vaultreaver_role]
 }

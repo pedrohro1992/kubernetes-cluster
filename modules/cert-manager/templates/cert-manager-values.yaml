@@ -1,0 +1,7 @@
+replicaCount: ${replica_count}
+
+serviceAccount:
+  create: true
+  name: "${sa_name}"
+
+installCRDs: true
