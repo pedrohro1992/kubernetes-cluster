@@ -1,117 +1,110 @@
-# 🏠 Homelab Kubernetes Cluster
+# Homelab Kubernetes Cluster
 
-![Terraform](https://img.shields.io/badge/terraform-%235835CC.svg?style=for-the-badge&logo=terraform&logoColor=white)
-![Kubernetes](https://img.shields.io/badge/kubernetes-%23326ce5.svg?style=for-the-badge&logo=kubernetes&logoColor=white)
-![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=for-the-badge&logo=docker&logoColor=white)
+Public Terraform source for a private, WireGuard-only homelab Kubernetes
+platform. The repository contains reusable infrastructure modules and public
+deployment configuration; credentials, private keys, Terraform state and
+deployment-only workflow configuration belong in the private
+`homelab-deployments` repository.
 
-A modular, Infrastructure-as-Code (IaC) project using **Terraform** to provision a fully-featured local Kubernetes cluster via **kind** (Kubernetes IN Docker). 
+## Current status
 
-Designed for homelabs and local development, this project creates a robust baseline environment pre-configured with networking, persistent storage, cloud-native databases, and secrets management.
+EPICs 01–13 are complete. EPIC 14 (Kubernetes integration) is designed but not
+yet implemented. The current `clusters/kind/homelab-infra-services` root and
+`modules/blueprint` still represent the legacy combined approach and must not
+be treated as the final deployment workflow.
 
----
+The next implementation milestone is to split the platform into:
 
-## ✨ Features
+1. A host-local Kind root that creates the cluster, baseline namespaces, RBAC,
+   host-local administrator kubeconfig, public cluster metadata and CoreDNS
+   forwarding.
+2. A runner-managed add-on root that uses a short-lived Vault-issued
+   Kubernetes credential and installs the platform operators.
 
-* **🚀 Automated Provisioning**: Fully declarative cluster lifecycle managed by Terraform.
-* **🌐 Networking**: Replaces default networking with **Calico CNI** and injects custom **CoreDNS** zones.
-* **💾 Persistent Storage**: Uses **OpenEBS** to provision Local Persistent Volumes mapped directly to your host machine—ensuring your data survives container restarts.
-* **🗄️ Databases**: Ships with the **CloudNativePG** operator for modern, resilient PostgreSQL cluster management.
-* **🔐 Secrets Management**: Includes **HashiCorp Vault** configured out-of-the-box in High Availability mode, backed by PostgreSQL.
-* **⚙️ Extensible Blueprint Architecture**: Modules are orchestrated sequentially via a central `blueprint` module, making it trivial to stamp out new clusters.
+## Architecture and security goals
 
----
+- AWS private compute runs the homelab workload; WireGuard is the only
+  administrative entry point.
+- The compute instance has no public IP and does not expose public SSH.
+- Docker, Vault, PowerDNS and the GitHub Actions runner run on isolated Docker
+  networks with explicit CPU and memory limits.
+- Terraform state is kept in encrypted local or S3-backed storage outside this
+  public repository.
+- Secrets, private keys, unseal shares and permanent access tokens must never
+  be committed or placed in Terraform state.
+- GitHub-hosted runners perform ordinary validation. Infrastructure deployment
+  uses a restricted private self-hosted runner.
 
-## 🏗️ Architecture Stack
+## Planned Kubernetes platform
 
-1. **Kind** (Cluster Provisioner)
-2. **CoreDNS** (Custom internal zones)
-3. **Calico** (Network Plugin / CNI)
-4. **OpenEBS** (StorageClass `openebs-local`)
-5. **Platform Operator** (Custom Custom Resource definitions)
-6. **CloudNativePG** (PostgreSQL operator)
-7. **HashiCorp Vault** (Secrets Backend)
+The planned platform includes:
 
----
+- Kind with Calico CNI and the `cacetinho.internal.infra` CoreDNS zone
+  forwarded to PowerDNS.
+- OpenEBS local persistent volumes backed by host storage.
+- VaultWeaver for Vault policies and Kubernetes authentication roles.
+- cert-manager with a Vault issuer.
+- External Secrets Operator backed by Vault.
+- CloudNativePG.
+- Envoy Gateway and Gateway API, replacing the legacy ingress-nginx path.
+- Baseline namespaces and RBAC for the platform and deployment runner.
 
-## 🛠️ Prerequisites
+The exact versions and module responsibilities are documented in
+[`AGENTS.md`](AGENTS.md) and will be updated as EPIC 14 is implemented.
 
-Ensure you have the following installed on your local machine:
-* [Docker](https://docs.docker.com/get-docker/) (Ensure the daemon is running)
-* [Terraform](https://developer.hashicorp.com/terraform/downloads) (>= 1.0.0)
-* [Kind](https://kind.sigs.k8s.io/docs/user/quick-start/)
-* [kubectl](https://kubernetes.io/docs/tasks/tools/)
-
----
-
-## 🚀 Getting Started
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/pedrohro1992/kubernetes-cluster.git
-   cd kubernetes-cluster
-   ```
-
-2. **Navigate to the target environment:**
-   ```bash
-   cd clusters/kind/homelab-infra-services
-   ```
-
-3. **Initialize Terraform:**
-   ```bash
-   terraform init
-   ```
-
-4. **Review the deployment plan:**
-   ```bash
-   terraform plan
-   ```
-
-5. **Apply the configuration to spin up the cluster:**
-   ```bash
-   terraform apply
-   ```
-   *(Type `yes` when prompted)*
-
-6. **Access your cluster:**
-   Terraform will automatically generate the kubeconfig context for your new kind cluster.
-   ```bash
-   kubectl get nodes
-   kubectl get pods -A
-   ```
-
----
-
-## 📂 Project Structure
+## Repository layout
 
 ```text
 .
-├── clusters/
+├── clusters/                       # Terraform environment roots
 │   └── kind/
-│       └── homelab-infra-services/  # Environment entrypoint (main.tf)
-├── modules/
-│   ├── blueprint/                   # Master module that sequences dependencies
-│   ├── calico/                      # Calico CNI deployment
-│   ├── cloudnative-pg/              # PostgreSQL Operator
-│   ├── coredns-config/              # Internal DNS routing
-│   ├── kind/                        # Kind cluster & host storage logic
-│   ├── open-ebs/                    # Local Persistent Volumes
-│   ├── platform-operator/           # Custom CRDs
-│   ├── postgresql/                  # PostgreSQL deployment
-│   ├── ingress-nginx/               # Ingress Controller
-│   ├── external-secrets-operator/   # External Secrets synchronization
-│   └── vaultweaver/                 # Vault Policy & Role Operator
-└── README.md
+│       └── homelab-infra-services/ # Legacy combined root; pending split
+├── infrastructure/
+│   ├── aws/                        # AWS networking, VPN and private compute
+│   ├── docker/                     # Docker host services
+│   └── shared-services/            # PowerDNS and local Vault bootstrap
+├── modules/                        # Reusable Terraform modules
+├── ansible/                        # Private Ubuntu host bootstrap
+├── .github/workflows/              # Public validation workflows
+├── AGENTS.md                       # Operator inventory and EPIC 14 design
+└── Makefile                        # Local AWS and host operation shortcuts
 ```
 
----
+## Validation
 
-## 🧹 Teardown
-
-To destroy the cluster and all associated resources:
+Public Terraform roots can be validated without connecting to the homelab:
 
 ```bash
-cd clusters/kind/homelab-infra-services
-terraform destroy
+terraform fmt -check -recursive
+terraform -chdir=infrastructure/aws/homelab test
 ```
 
-> **Note**: Because OpenEBS maps storage to your host machine (`/data/kind-storage/`), you may need to manually clean up that directory if you want a completely fresh state.
+The complete validation workflow is defined in
+`.github/workflows/terraform-validate.yaml`.
+
+## Deployment
+
+Deployment is intentionally not documented as a direct public-repository
+`terraform apply`. Use the private `homelab-deployments` repository, review the
+pinned public commit and the generated plan, then dispatch the approved
+operation through the restricted self-hosted runner.
+
+For host lifecycle operations, use the repository Makefile:
+
+```bash
+make aws-start
+make aws-health
+make aws-stop
+```
+
+These commands assume that AWS credentials and the WireGuard connection are
+already configured.
+
+## Related documentation
+
+- [`AGENTS.md`](AGENTS.md): managed operators, versions and pending
+  Kubernetes integration boundaries.
+- [`infrastructure/shared-services/homelab/README.md`](infrastructure/shared-services/homelab/README.md):
+  shared services and Vault bootstrap.
+- Private deployment repository:
+  `https://github.com/pedrohro1992/homelab-deployments`
