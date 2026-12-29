@@ -21,6 +21,22 @@ The next implementation milestone is to split the platform into:
 2. A runner-managed add-on root that uses a short-lived Vault-issued
    Kubernetes credential and installs the platform operators.
 
+### Next step
+
+Before pausing the project, stop the homelab compute instance and destroy the
+VPN stack to avoid continuing VPN and Elastic IP charges:
+
+```bash
+make aws-stop
+terraform -chdir=infrastructure/aws/vpn destroy
+```
+
+Keep the encrypted Terraform states, EBS snapshots, Vault recovery material and
+the pinned deployment revision. When returning to the project, recreate the
+VPN first, start the compute instance, verify access through WireGuard and
+resume with the EPIC 14 implementation. Do not destroy the S3 state bucket or
+the protected data volume unless a full reset is explicitly intended.
+
 ## Architecture and security goals
 
 - AWS private compute runs the homelab workload; WireGuard is the only

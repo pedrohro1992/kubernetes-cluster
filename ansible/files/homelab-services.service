@@ -1,0 +1,17 @@
+[Unit]
+Description=Order homelab services around Docker startup and shutdown
+After=docker.service
+Wants=docker.service
+RequiresMountsFor=/data /var/lib/docker /var/lib/containerd
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=homelab
+StateDirectoryMode=0700
+ExecStart=/usr/local/sbin/homelab-services start
+ExecStop=/usr/local/sbin/homelab-services stop
+TimeoutStopSec=110
+
+[Install]
+WantedBy=multi-user.target

@@ -29,7 +29,7 @@ module "vaultreaver" {
   cluster_name       = var.cluster_name
   kubernetes_ca_cert = base64decode(module.cluster_kind[0].cluster_ca_certificate)
 
-  vault_addr = "http://172.18.0.12:8200"
+  vault_addr = "https://vault.${var.coredns_custom_zone}:8200"
 
 }
 
@@ -44,7 +44,8 @@ module "cert-manager" {
   source = "../cert-manager"
 
   vault_issuer_create = true
-  enable_pki_config   = true
+  # The shared-services bootstrap owns both CA mounts and signing roles.
+  enable_pki_config = false
 
   depends_on = [module.vaultreaver]
 }
@@ -66,4 +67,3 @@ module "ingress_nginx" {
   source     = "../ingress-nginx"
   depends_on = [module.external_secrets_operator]
 }
-

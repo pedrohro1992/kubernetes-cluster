@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+# PiVPN needs universe packages missing from minimal EC2 package indexes.
+sed -i '/^Components:/ { /universe/! s/$/ universe/; }' /etc/apt/sources.list.d/ubuntu.sources
+apt-get -o Acquire::Retries=4 -o APT::Update::Error-Mode=any update
+nic=$(ip -4 route show default | awk 'NR==1{print $5}')
+cat >/root/options.conf <<EOF
+IPv4dev=$nic
+install_user=ubuntu
+VPN=wireguard
+pivpnPORT=51820
+pivpnDNS1=9.9.9.9
+pivpnDNS2=149.112.112.112
+pivpnHOST=${endpoint}
+pivpnPROTO=udp
+pivpnMTU=1380
+pivpnDEV=wg0
+pivpnNET=10.215.24.0
+subnetClass=24
+pivpnenableipv6=0
+pivpnforceipv6route=0
+ALLOWED_IPS="10.215.24.1/32, 10.0.201.10/32"
+UNATTUPG=1
+EOF
+curl -fsSL --retry 5 https://raw.githubusercontent.com/pivpn/pivpn/dc449dff210d96631d543dbeff6294e639d0a41b/auto_install/install.sh -o /root/install.sh
+echo 'b3e770e7bba878cdfc680e30f9e834de67710801bfefaa4f80b53d214866e21e  /root/install.sh' | sha256sum -c -
+# The unattended spinner can return before the background clone completes.
+# Fetch the same reviewed revision synchronously instead of tracking master.
+git init -q /usr/local/src/pivpn
+git -C /usr/local/src/pivpn remote add origin https://github.com/pivpn/pivpn.git
+git -C /usr/local/src/pivpn fetch --depth 1 origin dc449dff210d96631d543dbeff6294e639d0a41b
+git -C /usr/local/src/pivpn checkout -q --detach FETCH_HEAD
+sed -i 's/^  cloneOrUpdateRepos$/  cd \/usr\/local\/src\/pivpn/;s/^  spinner "\$!"$/  wait "$!"/' /root/install.sh
+bash /root/install.sh --unattended /root/options.conf
+cat >>/etc/wireguard/wg0.conf <<'EOF'
+
+[Peer]
+PublicKey = ${peer}
+AllowedIPs = 10.215.24.2/32
+EOF
+echo 'net.ipv4.ip_forward=1' >/etc/sysctl.d/99-homelab.conf
+sysctl -p /etc/sysctl.d/99-homelab.conf
+# Preserve tunnel addresses on the return route. Only NAT lab downloads.
+iptables -t nat -I POSTROUTING 1 -s 10.215.24.0/24 -d 10.0.201.10 -j ACCEPT
+iptables -t nat -A POSTROUTING -s 10.0.201.10 -o "$nic" -j MASQUERADE
+iptables -N HOMELAB
+iptables -I FORWARD 1 -j HOMELAB
+iptables -A HOMELAB -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A HOMELAB -i wg0 -s 10.215.24.2 -d 10.0.201.10 -p tcp --dport 22 -j ACCEPT
+iptables -A HOMELAB -i "$nic" -o "$nic" -s 10.0.201.10 -p tcp -m multiport --dports 80,443 -j ACCEPT
+iptables -A HOMELAB -j DROP
+iptables -I INPUT 1 -i wg0 -j DROP
+iptables -I INPUT 1 -i wg0 -s 10.215.24.2 -d 10.215.24.1 -p tcp --dport 22 -j ACCEPT
+iptables-save >/etc/iptables/rules.v4
+systemctl enable netfilter-persistent wg-quick@wg0
+systemctl restart wg-quick@wg0
+echo "HOMELAB_WG_PUBLIC=$(wg show wg0 public-key)" >/dev/console

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+state=/var/lib/homelab
+services=(pdns-server-mysql vault pdns-server pdns-admin github-runner)
+case "$1" in
+  start)
+    mountpoint -q /data
+    for name in "${services[@]}"; do
+      [[ -f "$state/$name" ]] || continue
+      docker start "$name"
+      rm "$state/$name"
+    done
+    ;;
+  stop)
+    # Explicitly stopped unless-stopped containers need a start on the next boot.
+    # Preserve the operator's choice for services already offline.
+    for ((i=${#services[@]}-1; i>=0; i--)); do
+      name=${services[i]}
+      [[ $(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null) == true ]] || continue
+      touch "$state/$name"
+      docker stop --timeout 20 "$name" || echo "Docker will finish stopping $name" >&2
+    done
+    ;;
+  *) exit 2 ;;
+esac

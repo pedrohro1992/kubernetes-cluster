@@ -1,0 +1,240 @@
+---
+- name: Prepare the private Ubuntu host
+  hosts: all
+  become: true
+  vars:
+    disk: "/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_{{ volume_id | replace('-', '') }}"
+  tasks:
+    - name: Check platform and volume selection
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_release == 'noble'
+          - ansible_facts.architecture == 'x86_64'
+          - ansible_facts.swaptotal_mb == 0
+          - volume_id is match('^vol-[0-9a-f]+$')
+          - ansible_facts.default_ipv4.address == '10.0.201.10'
+
+    - name: Wait for the attached EBS volume
+      ansible.builtin.wait_for:
+        path: "{{ disk }}"
+        timeout: 60
+
+    - name: Inspect disk signatures without modifying data
+      ansible.builtin.command: "lsblk -nr -o TYPE,FSTYPE {{ disk }}"
+      register: layout
+      changed_when: false
+
+    - name: Refuse partitioned or unexpected volumes
+      ansible.builtin.assert:
+        that: layout.stdout | trim in ['disk', 'disk ext4']
+
+    - name: Detect signatures not recognized by lsblk
+      ansible.builtin.command: "wipefs --no-act --noheadings --output TYPE {{ disk }}"
+      register: signatures
+      changed_when: false
+
+    - name: Refuse to format a disk with an existing signature
+      ansible.builtin.assert:
+        that: signatures.stdout | trim == ''
+      when: layout.stdout | trim == 'disk'
+
+    - name: Create filesystem on blank data disk
+      community.general.filesystem:
+        dev: "{{ disk }}"
+        fstype: ext4
+        force: false
+      when: layout.stdout | trim == 'disk'
+
+    - name: Read persistent filesystem identifier
+      ansible.builtin.command: "blkid -s UUID -o value {{ disk }}"
+      changed_when: false
+      register: uuid
+
+    - name: Mount persistent data
+      ansible.posix.mount:
+        path: /data
+        src: "UUID={{ uuid.stdout }}"
+        fstype: ext4
+        opts: defaults
+        state: mounted
+
+    - name: Create persistent storage
+      ansible.builtin.file:
+        path: "/data/{{ item.name }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: docker, mode: "0710" }
+        - { name: containerd, mode: "0700" }
+
+    - name: Mount runtime storage before installing Docker
+      ansible.posix.mount:
+        path: "/var/lib/{{ item }}"
+        src: "/data/{{ item }}"
+        fstype: none
+        opts: bind,x-systemd.requires-mounts-for=/data
+        state: mounted
+      loop: [docker, containerd]
+
+    - name: Install host dependencies
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+        name: [ca-certificates, curl, git, gh, jq, unzip, dnsutils, python3-bcrypt, rsync, tmux, openssl]
+
+    - name: Require key-based SSH for the administrator
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-homelab.conf
+        mode: "0644"
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          AllowUsers ubuntu
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload SSH
+
+    - name: Add Docker signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Enable Docker stable packages
+      ansible.builtin.apt_repository:
+        repo: deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable
+        filename: docker
+
+    - name: Prepare Docker configuration
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        mode: "0755"
+
+    - name: Limit container log storage
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: '{"log-driver":"local","log-opts":{"max-size":"10m","max-file":"3"}}'
+        mode: "0644"
+      notify: Restart Docker
+
+    - name: Install Docker Engine
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+
+    - name: Create systemd drop-in directories
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.service.d"
+        state: directory
+        mode: "0755"
+      loop: [containerd, docker]
+
+    - name: Require persistent mounts before runtime startup
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item }}.service.d/storage.conf"
+        mode: "0644"
+        content: |
+          [Unit]
+          RequiresMountsFor=/data /var/lib/{{ item }}
+      loop: [containerd, docker]
+      notify: Reload systemd
+
+    - name: Allow the lab administrator to manage Docker
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: true
+
+    - name: Load Kubernetes prerequisites
+      community.general.modprobe:
+        name: "{{ item }}"
+        persistent: present
+      loop: [overlay, br_netfilter]
+
+    - name: Enable bridge packet processing
+      ansible.posix.sysctl:
+        name: "{{ item }}"
+        value: "1"
+        sysctl_set: true
+        sysctl_file: /etc/sysctl.d/99-homelab.conf
+      loop: [net.ipv4.ip_forward, net.bridge.bridge-nf-call-iptables, net.bridge.bridge-nf-call-ip6tables]
+
+    - name: Install verified binaries and archives
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ item.dest }}"
+        checksum: "sha256:{{ item.sha }}"
+        mode: "0755"
+      loop:
+        - url: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          dest: /usr/local/bin/kind
+          sha: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+        - url: https://dl.k8s.io/release/v1.35.12/bin/linux/amd64/kubectl
+          dest: /usr/local/bin/kubectl
+          sha: 8f92535a14b567adbda5b48f8192105ad42f53027d9b5f9edb869451809917e6
+        - url: https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip
+          dest: /var/cache/terraform.zip
+          sha: e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
+        - url: https://releases.hashicorp.com/vault/2.2.3/vault_2.2.3_linux_amd64.zip
+          dest: /var/cache/vault.zip
+          sha: 20510e55f84c231b78d216539fa0fc8e0116ce1e67ddd6b0f6d57eb730fc3216
+        - url: https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz
+          dest: /var/cache/helm.tar.gz
+          sha: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+
+    - name: Install Terraform and Vault CLI
+      ansible.builtin.unarchive:
+        src: "/var/cache/{{ item }}.zip"
+        dest: /usr/local/bin/
+        remote_src: true
+        include: ["{{ item }}"]
+      loop: [terraform, vault]
+
+    - name: Install Helm
+      ansible.builtin.unarchive:
+        src: /var/cache/helm.tar.gz
+        dest: /usr/local/bin/
+        remote_src: true
+        include: [linux-amd64/helm]
+        extra_opts: [--strip-components=1]
+
+    - name: Install ordered service lifecycle
+      tags: [lifecycle]
+      block:
+        - name: Install container shutdown helper
+          ansible.builtin.copy:
+            src: files/homelab-services
+            dest: /usr/local/sbin/homelab-services
+            mode: "0755"
+            validate: /bin/bash -n %s
+
+        - name: Install lifecycle unit
+          ansible.builtin.copy:
+            src: files/homelab-services.service
+            dest: /etc/systemd/system/homelab-services.service
+            mode: "0644"
+
+        - name: Enable ordered startup and shutdown
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+            name: homelab-services.service
+            enabled: true
+            state: started
+
+  handlers:
+    - name: Reload SSH
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Restart Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: restarted
+        enabled: true

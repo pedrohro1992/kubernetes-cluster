@@ -1,0 +1,18 @@
+docker_host  = "unix:///var/run/docker.sock"
+domain       = "cacetinho.internal.infra"
+storage_root = "/data/docker"
+
+runner_repository = "pedrohro1992/homelab-deployments"
+runner_host_uid   = 1000
+
+kind_network_external      = true
+mysql_secrets_dir          = "~/.config/homelab/pdns-mysql"
+powerdns_api_key_file      = "~/.config/homelab/powerdns/api-key"
+powerdns_host_port         = 1053
+powerdns_admin_secrets_dir = "~/.config/homelab/powerdns-admin"
+
+network_cidrs = {
+  kind  = "172.18.0.0/16"
+  infra = "172.19.0.0/16"
+  ci    = "172.20.0.0/16"
+}

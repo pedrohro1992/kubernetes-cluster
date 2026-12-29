@@ -1,0 +1,16 @@
+launch=gmysql
+gmysql-host=${mysql.host}
+gmysql-port=${mysql.port}
+gmysql-dbname=${mysql.database}
+gmysql-user=${mysql.username}
+gmysql-dnssec=yes
+local-address=0.0.0.0
+local-port=53
+receiver-threads=1
+distributor-threads=2
+api=yes
+webserver=yes
+webserver-address=0.0.0.0
+webserver-port=8081
+webserver-allow-from=${allow_from}
+include-dir=/run/pdns

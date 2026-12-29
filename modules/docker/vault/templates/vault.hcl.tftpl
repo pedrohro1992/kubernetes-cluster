@@ -1,0 +1,16 @@
+ui       = true
+api_addr = "${api_addr}"
+
+storage "file" {
+  path = "/vault/file"
+}
+
+listener "tcp" {
+  address     = "0.0.0.0:8200"
+%{ if tls ~}
+  tls_cert_file = "/vault/tls/fullchain.pem"
+  tls_key_file  = "/vault/tls/key.pem"
+%{ else ~}
+  tls_disable = true
+%{ endif ~}
+}

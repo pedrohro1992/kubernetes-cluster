@@ -9,15 +9,6 @@ metadata:
 spec:
   vaultPolicyName: pki-cert-manager
   policy: |
-    path "pki*" {
-      capabilities = ["read", "list"]
-    }
-    path "pki/roles/${cert_manager_role_name}" {
-      capabilities = ["create", "update"]
-    }
     path "pki/sign/${cert_manager_role_name}" {
-      capabilities = ["create", "update"]
-    }
-    path "pki/issue/${cert_manager_role_name}" {
-      capabilities = ["create"]
+      capabilities = ["update"]
     }
